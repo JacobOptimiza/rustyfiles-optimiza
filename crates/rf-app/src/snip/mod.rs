@@ -165,15 +165,6 @@ pub fn set_backup_hotkey(on: bool, cx: &mut App) {
     });
 }
 
-/// Starts a snip after `wait` (the control centre's button: its panel is put away first, so that it is not in the picture).
-pub fn start_after(wait: Duration, cx: &mut App) {
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(wait).await;
-        cx.update(start);
-    })
-    .detach();
-}
-
 /// Starts a snip: the screen is captured on a thread, then the overlay opens. An overlay that is already up is closed and the snip
 /// begins again; nothing is done while a picture is being taken or a copy is being made.
 pub fn start(cx: &mut App) {

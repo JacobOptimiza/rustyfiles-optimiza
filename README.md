@@ -57,9 +57,9 @@ These settings isolate the app profile for a trial run. Display and power action
 ### Check the changes
 
 ```powershell
-cargo +1.100.1 test --locked -p rf-app --bin rustyfiles persistent_island
-cargo +1.100.1 test --locked -p rf-app --bin rustyfiles the_quick_buttons
-cargo +1.100.1 test --locked -p rf-win sdr_slider
+cargo +1.100.1 test --locked -p rf-app --lib persistent_island
+cargo +1.100.1 test --locked -p rf-app --lib the_quick_buttons_are_the_ones_not_hidden
+cargo +1.100.1 test --locked -p rf-win --lib sdr_slider
 ```
 
 For a manual check, maximize and restore a window, then move the pointer over the island. Toggle Night Light twice and compare the indicator with Windows. On an HDR display, move the SDR brightness slider in Windows and check that the panel follows it.
