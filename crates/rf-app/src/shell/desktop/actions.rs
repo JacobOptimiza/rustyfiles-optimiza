@@ -315,6 +315,10 @@ impl DesktopView {
 
     pub(super) fn open_terminal_here(&mut self) {
         if let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) {
+            if rf_win::shell::is_inalterm_selected() {
+                crate::ctx_menu::open_terminal(dir);
+                return;
+            }
             let spawned = std::thread::Builder::new().name("rf-op-terminal".into()).spawn(move || {
                 if let Err(e) = rf_win::shell::open_terminal(&dir) {
                     log::warn!("desktop: terminal: {e:#}");

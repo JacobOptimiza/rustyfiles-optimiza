@@ -354,6 +354,12 @@ pub fn docks_changed(cx: &mut App) {
     }
 }
 
+// Keep the middle island compact on an empty desktop too. Reuse the
+// existing layout path so monitor changes and zoom events agree.
+fn persistent_island(s: &Settings) -> bool {
+    s.dock_thin_when_maximized && s.dock_keep_thin_on_hover && s.dock_compact_when_thin
+}
+
 /// The settings were read: follow the thin-dock and maximised-backdrop switches.
 pub fn on_settings(cx: &mut App) {
     let (want_thin, keep_thin_on_hover, want_backdrop, one_bar) = cx.try_global::<Settings>().map_or((false, false, false, false), |s| {
@@ -362,7 +368,7 @@ pub fn on_settings(cx: &mut App) {
             s.dock_thin_when_maximized || titles_wanted(s),
             s.dock_thin_when_maximized && s.dock_keep_thin_on_hover,
             s.dock_maximized_backdrop.needs_maximized_watch(s.dock_backdrop_always, s.dock_backdrop_hide_maximized),
-            (s.dock_backdrop_always || s.dock_backdrop_hide_maximized) && s.dock_maximized_backdrop.is_on(),
+            persistent_island(s) || ((s.dock_backdrop_always || s.dock_backdrop_hide_maximized) && s.dock_maximized_backdrop.is_on()),
         )
     });
     let want_watch = want_thin || want_backdrop;
@@ -378,6 +384,9 @@ pub fn on_settings(cx: &mut App) {
     h.watch_maximized = want_watch;
     for m in &mut h.mons {
         m.model.inputs.enabled = want_thin;
+        if one_bar && want_thin {
+            m.model.inputs.maximized = true;
+        }
         m.model.inputs.keep_thin_on_hover = keep_thin_on_hover;
     }
     ENABLED.store(want_watch, Ordering::Relaxed);
@@ -973,6 +982,17 @@ mod tests {
         assert!(!back.dock_thin_when_maximized);
         assert!(Settings::parse_lenient_pub("dock_thin_when_maximized = 3
 ").unwrap().dock_thin_when_maximized, "a wrong value falls back to the default");
+    }
+
+    #[test]
+    fn persistent_island_requires_all_three_switches() {
+        let mut s = super::Settings::default();
+        for mask in 0..8 {
+            s.dock_thin_when_maximized = mask & 1 != 0;
+            s.dock_keep_thin_on_hover = mask & 2 != 0;
+            s.dock_compact_when_thin = mask & 4 != 0;
+            assert_eq!(super::persistent_island(&s), mask == 7);
+        }
     }
 
     #[test]

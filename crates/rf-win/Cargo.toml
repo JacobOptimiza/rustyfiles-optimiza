@@ -54,3 +54,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "
 [dev-dependencies]
 # the glass_shot example reads and writes pictures
 png = "0.18"
+
+[target.'cfg(windows)'.dependencies.win-nightlight-lib]
+version = "=0.6.0"

@@ -536,7 +536,7 @@ pub fn bottom_buttons(count: usize, room: f32) -> (f32, f32) {
 
 // ------------------------------------------------------------------ the quick buttons, and what can be hidden
 
-/// One of the quick buttons of the bottom row. Three switch something themselves (Windows' dark mode, keeping the PC awake, the power mode);
+/// One of the quick buttons of the bottom row. Four switch something themselves (Windows' dark mode, keeping the PC awake, Night Light, the power mode);
 /// the others open the page or the panel of Windows that does (Windows has no switch a program may press for them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
@@ -550,9 +550,10 @@ pub enum Quick {
     Cast,
 }
 
-/// What the three switching buttons are at now.
+/// What the four switching buttons are at now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct QuickState {
+    pub night: Option<bool>,
     pub dark: bool,
     pub awake: bool,
     /// `None`: Windows tells no power mode here, and there is no such button.
@@ -589,11 +590,11 @@ impl Quick {
         })
     }
 
-    /// The page of Windows it opens; `None` for the three that switch something themselves and for "project", which is a panel of
+    /// The page of Windows it opens; `None` for the four that switch something themselves and for "project", which is a panel of
     /// Windows started as a program.
     pub fn page(self) -> Option<&'static str> {
         match self {
-            Quick::NightLight => Some("ms-settings:nightlight"),
+            Quick::NightLight => None,
             Quick::Focus => Some("ms-settings:notifications"),
             Quick::Airplane => Some("ms-settings:network-airplanemode"),
             Quick::Cast => Some("ms-settings-connectabledevices:devicediscovery"),
@@ -621,6 +622,7 @@ impl Quick {
     /// Lit: the thing is on (a power mode that is not the balanced one counts as on).
     pub fn lit(self, s: &QuickState) -> bool {
         match self {
+            Quick::NightLight => s.night == Some(true),
             Quick::Dark => s.dark,
             Quick::Awake => s.awake,
             Quick::Power => s.power.is_some_and(|m| m != PowerMode::Balanced),
@@ -1516,7 +1518,7 @@ mod tests {
     #[test]
     fn the_quick_buttons_are_the_ones_not_hidden_and_say_what_they_are_at() {
         let none = |_: &str| false;
-        let state = QuickState { dark: true, awake: false, power: Some(PowerMode::Balanced) };
+        let state = QuickState { night: Some(true), dark: true, awake: false, power: Some(PowerMode::Balanced) };
         assert_eq!(quick_buttons(&none, &state), Quick::ALL);
         // no power mode told by Windows: no such button
         let no_power = QuickState { power: None, ..state };
@@ -1528,7 +1530,8 @@ mod tests {
         assert!(quick_buttons(&|k| k == "quick", &state).is_empty());
         // lit, symbol and words
         assert!(Quick::Dark.lit(&state) && !Quick::Awake.lit(&state) && !Quick::Power.lit(&state) && !Quick::Cast.lit(&state));
-        let fast = QuickState { power: Some(PowerMode::Performance), awake: true, dark: false };
+        let fast = QuickState { night: Some(false), power: Some(PowerMode::Performance), awake: true, dark: false };
+        assert!(Quick::NightLight.lit(&state) && !Quick::NightLight.lit(&fast));
         assert!(Quick::Power.lit(&fast) && Quick::Awake.lit(&fast) && !Quick::Dark.lit(&fast));
         assert_eq!([Quick::Power.icon(&state), Quick::Power.icon(&fast), Quick::Power.icon(&QuickState { power: Some(PowerMode::Efficiency), ..state })], [L::Gauge, L::Zap, L::Leaf]);
         assert_eq!(Quick::Power.tip(&state, TR), "Güç modu: dengeli");
@@ -1541,8 +1544,8 @@ mod tests {
             assert!(q.key().starts_with("quick.") && keys.insert(q.key()), "{q:?}");
             assert_eq!(q.tip(&no_power, TR).is_empty(), false);
         }
-        assert_eq!(Quick::ALL.iter().filter(|q| q.page().is_some()).count(), 4);
-        assert_eq!(Quick::NightLight.page(), Some("ms-settings:nightlight"));
+        assert_eq!(Quick::ALL.iter().filter(|q| q.page().is_some()).count(), 3);
+        assert_eq!(Quick::NightLight.page(), None);
         // the parts that can be hidden have names in both languages too
         for part in PARTS {
             assert!(!part_name(part, TR).is_empty() && !part_name(part, EN).is_empty(), "{part}");

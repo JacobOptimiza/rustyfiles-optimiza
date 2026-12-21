@@ -20,6 +20,8 @@
 //! one transfer at a time, the newest value of a drag (see [`Latest`](super::Latest)). Dropping the handle ends the thread and
 //! releases the monitor.
 
+mod hdr;
+
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -251,13 +253,36 @@ pub fn open_all(callback: impl Fn(&[BrightnessSnapshot]) + Send + 'static) -> Sc
         // (a laptop's own panel first, when it answers; then the displays that are asked over DDC/CI)
         let lcd = Lcd::open().and_then(|l| l.read().map(|s| (l, s)));
         let opened: Vec<(Option<Monitors>, BrightnessSnapshot)> = displays().into_iter().map(|d| reading_of(|| Monitors::of(HMONITOR(d as *mut _)))).collect();
-        let snaps: Vec<BrightnessSnapshot> = lcd.iter().map(|(_, s)| *s).chain(opened.iter().map(|(_, s)| *s)).collect();
+        let mut snaps: Vec<BrightnessSnapshot> = lcd.iter().map(|(_, s)| *s).chain(opened.iter().map(|(_, s)| *s)).collect();
         let first_ddc = usize::from(lcd.is_some());
         callback(&snaps);
         if !snaps.iter().any(|s| s.available) {
             return;
         }
-        while let Ok(msg) = rx.recv() {
+        let hdr_targets: Vec<_> = opened.iter().enumerate().filter_map(|(i, (m, _))| {
+            Some((first_ddc + i, m.as_ref()?.hdr?))
+        }).collect();
+        loop {
+            let msg = if hdr_targets.is_empty() {
+                let Ok(msg) = rx.recv() else { break };
+                msg
+            } else {
+                match rx.recv_timeout(std::time::Duration::from_millis(750)) {
+                    Ok(msg) => msg,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        let mut changed = false;
+                        for &(i, target) in &hdr_targets {
+                            if let Some(value) = target.read() && value != snaps[i].value {
+                                snaps[i].value = value;
+                                changed = true;
+                            }
+                        }
+                        if changed { callback(&snaps); }
+                        continue;
+                    }
+                }
+            };
             if matches!(msg, Msg::Quit) {
                 break;
             }
@@ -271,7 +296,9 @@ pub fn open_all(callback: impl Fn(&[BrightnessSnapshot]) + Send + 'static) -> Sc
                 } else if let Some((Some(m), snap)) = opened.get(i - first_ddc)
                     && snap.available
                 {
-                    m.write(v.clamp(snap.min, snap.max));
+                    let value = v.clamp(snap.min, snap.max);
+                    m.write(value);
+                    snaps[i].value = value;
                 }
             }
         }
@@ -309,6 +336,7 @@ fn reading_of(open: impl Fn() -> Option<Monitors>) -> (Option<Monitors>, Brightn
 /// answered is written to, never faster than one transfer per [`WRITE_GAP`] (the DDC/CI standard asks a host to wait 50 ms after a
 /// write; some monitors need more).
 struct Monitors {
+    hdr: Option<hdr::Target>,
     all: Vec<PHYSICAL_MONITOR>,
     /// The monitor that answered the reading, and how (`true`: the luminance control itself).
     answered: std::cell::Cell<Option<(usize, bool)>>,
@@ -328,6 +356,9 @@ impl Monitors {
     }
 
     fn of(hmon: HMONITOR) -> Option<Monitors> {
+        if let Some(target) = hdr::target(hmon) {
+            return Some(Monitors { hdr: Some(target), all: Vec::new(), answered: Default::default(), last_write: Default::default() });
+        }
         unsafe {
             let mut n = 0u32;
             GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, &mut n).ok()?;
@@ -336,13 +367,16 @@ impl Monitors {
             }
             let mut all = vec![PHYSICAL_MONITOR::default(); n as usize];
             GetPhysicalMonitorsFromHMONITOR(hmon, &mut all).ok()?;
-            Some(Monitors { all, answered: Default::default(), last_write: Default::default() })
+            Some(Monitors { hdr: None, all, answered: Default::default(), last_write: Default::default() })
         }
     }
 
     /// The first monitor that answers: its luminance control, else Windows' high-level call. (`GetMonitorCapabilities` is not asked:
     /// it fails on monitors whose brightness works.)
     fn read(&self) -> Option<BrightnessSnapshot> {
+        if let Some(target) = self.hdr {
+            return target.read().map(|value| BrightnessSnapshot { available: true, min: 0, value, max: 100 });
+        }
         for (i, m) in self.all.iter().enumerate() {
             let handle = m.hPhysicalMonitor;
             let (mut cur, mut max) = (0u32, 0u32);
@@ -365,6 +399,12 @@ impl Monitors {
 
     /// Sets the monitor that answered the reading, the way it answered, after the gap since the last write.
     fn write(&self, value: u32) {
+        if let Some(target) = self.hdr {
+            if !target.set(value) {
+                log::warn!("brightness: Windows rejected SDR white level");
+            }
+            return;
+        }
         let Some((i, direct)) = self.answered.get() else { return };
         let Some(m) = self.all.get(i) else { return };
         if let Some(wait) = self.last_write.get().and_then(|t| WRITE_GAP.checked_sub(t.elapsed())) {
@@ -384,6 +424,7 @@ impl Monitors {
 
 impl Drop for Monitors {
     fn drop(&mut self) {
+        if self.all.is_empty() { return; }
         unsafe {
             let _ = DestroyPhysicalMonitors(&self.all);
         }

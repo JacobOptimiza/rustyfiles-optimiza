@@ -211,3 +211,27 @@ mod tests {
         println!("dark {} power mode {:?}", is_dark(), power_mode());
     }
 }
+
+fn night_active() -> Option<bool> {
+    Some(win_nightlight_lib::Nightlight::new().read_state().ok()?.is_active())
+}
+
+pub fn dock_states() -> (Option<PowerMode>, Option<bool>) {
+    (power_mode(), night_active())
+}
+
+/// Runs on a background worker. Avoid toggling stale state across multiple panels.
+pub fn dock_switch(power: bool, shown: Option<PowerMode>) -> (Option<PowerMode>, Option<bool>) {
+    static SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Ok(_guard) = SWITCH.try_lock() else { return dock_states() };
+    if power {
+        if let Some(mode) = shown.filter(|_| shown == power_mode()) {
+            set_power_mode(next_mode(mode));
+        }
+    } else if let Some(on) = night_active() {
+        if win_nightlight_lib::Nightlight::new().set_active(!on).is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    }
+    dock_states()
+}

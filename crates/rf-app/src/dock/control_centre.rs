@@ -165,7 +165,7 @@ enum Ev {
     /// The output devices and the programs that play on them, with their levels (read while the mixer is out).
     Mixer(Vec<MixerDevice>),
     /// What was read off the interface's thread: who uses the microphone and the camera, Windows' dark mode, the power mode.
-    Seen(InUse, bool, Option<PowerMode>),
+    Seen(InUse, bool, (Option<PowerMode>, Option<bool>), u64),
     Wifi(WifiSnapshot),
     Bluetooth(BluetoothSnapshot),
     Battery(BatterySnapshot),
@@ -217,6 +217,9 @@ pub struct CcView {
     /// Windows' dark mode and power mode as last read (a press on their buttons changes them here at once).
     dark: bool,
     power: Option<PowerMode>,
+    night: Option<bool>,
+    changing: Option<Quick>,
+    revision: u64,
     wifi: Option<WifiSnapshot>,
     bluetooth: Option<BluetoothSnapshot>,
     battery: Option<BatterySnapshot>,
@@ -337,6 +340,9 @@ impl CcView {
             in_use: InUse::default(),
             dark: false,
             power: None,
+            night: None,
+            changing: None,
+            revision: 0,
             wifi: None,
             bluetooth: None,
             battery: None,
@@ -473,7 +479,7 @@ impl CcView {
     }
 
     fn quick_state(&self) -> QuickState {
-        QuickState { dark: self.dark, awake: toggles::is_awake(), power: self.power }
+        QuickState { dark: self.dark, awake: toggles::is_awake(), power: self.power, night: self.night }
     }
 
     /// The quick buttons the row shows now (`cc_model::quick_buttons`).
@@ -935,8 +941,9 @@ impl CcView {
         // of them again every few seconds while the panel is open
         let seen = cx.spawn(async move |this, cx| {
             loop {
-                let read = cx.background_executor().spawn(async { (inuse::read(), toggles::is_dark(), toggles::power_mode()) }).await;
-                if this.update(cx, |me, cx| me.apply(Ev::Seen(read.0, read.1, read.2), cx)).is_err() {
+                let Ok(revision) = this.update(cx, |me, _| me.revision) else { break };
+                let read = cx.background_executor().spawn(async { (inuse::read(), toggles::is_dark(), toggles::dock_states()) }).await;
+                if this.update(cx, |me, cx| me.apply(Ev::Seen(read.0, read.1, read.2, revision), cx)).is_err() {
                     break;
                 }
                 cx.background_executor().timer(IN_USE_POLL).await;
@@ -1001,10 +1008,13 @@ impl CcView {
                     self.mixer = mixer;
                 }
             }
-            Ev::Seen(using, dark, power) => {
+            Ev::Seen(using, dark, (power, night), revision) => {
                 self.in_use = using;
                 self.dark = dark;
-                self.power = power;
+                if self.changing.is_none() && self.revision == revision {
+                    self.power = power;
+                    self.night = night;
+                }
             }
             // (Windows has said what was pressed for: the pressed state has done its work)
             Ev::Wifi(w) => {
@@ -1056,7 +1066,7 @@ impl CcView {
         cx.defer(|cx| super::panel::close(CloseCause::Chosen, cx));
     }
 
-    /// A press on a quick button: the three that switch something do it (and show it at once); the others open their page or
+    /// A press on a quick button: the four toggles stay in this panel; the others open their page or
     /// panel of Windows, and the panel goes.
     fn press_quick(&mut self, q: Quick, cx: &mut Context<Self>) {
         if !self.shown || self.closing {
@@ -1068,12 +1078,21 @@ impl CcView {
                 toggles::set_dark(self.dark);
             }
             Quick::Awake => toggles::set_awake(!toggles::is_awake()),
-            Quick::Power => {
-                if let Some(next) = self.power.map(toggles::next_mode)
-                    && toggles::set_power_mode(next)
-                {
-                    self.power = Some(next);
-                }
+            Quick::Power | Quick::NightLight => {
+                if self.changing.is_some() { return; }
+                self.changing = Some(q);
+                self.revision += 1;
+                let shown = self.power;
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_executor().spawn(async move { toggles::dock_switch(q == Quick::Power, shown) }).await;
+                    let _ = this.update(cx, |me, cx| {
+                        me.power = result.0;
+                        me.night = result.1;
+                        me.changing = None;
+                        me.revision += 1;
+                        cx.notify();
+                    });
+                }).detach();
             }
             // (Windows' own "project" panel is a program of Windows: started, and ours gets out of its way)
             Quick::Project => {
@@ -1086,7 +1105,7 @@ impl CcView {
                 cx.defer(|cx| super::panel::close(CloseCause::Chosen, cx));
                 return;
             }
-            Quick::NightLight | Quick::Focus | Quick::Airplane | Quick::Cast => {
+            Quick::Focus | Quick::Airplane | Quick::Cast => {
                 if let Some(page) = q.page() {
                     self.open_settings(page, cx);
                 }
@@ -1171,19 +1190,6 @@ impl CcView {
         cx.defer(|cx| super::panel::close(CloseCause::Chosen, cx));
     }
 
-    /// Puts the panel away and starts the screen snip once it is gone (the panel eases out in about 120 ms and must not be in the picture).
-    fn start_snip(&mut self, cx: &mut Context<Self>) {
-        if !self.shown || self.closing {
-            return;
-        }
-        self.closing = true;
-        cx.defer(|cx| {
-            super::panel::close(CloseCause::Chosen, cx);
-            crate::snip::start_after(Duration::from_millis(350), cx);
-        });
-    }
-
-    /// Plays Windows' Default Beep at the current output volume right away (when a pointer click or drag on the volume slider ends).
     fn play_volume_chime(&mut self) {
         self._volume_chime = None;
         self.last_volume_chime = Some(Instant::now());
@@ -2316,16 +2322,17 @@ impl CcView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (state, quick) = (self.quick_state(), self.quick_now(cx));
-        let (size, gap) = cc_model::bottom_buttons(quick.len() + 3, (panel_width - 2.0 * cc_model::PAD).max(0.0));
+        let (size, gap) = cc_model::bottom_buttons(quick.len() + 2, (panel_width - 2.0 * cc_model::PAD).max(0.0));
         let mut left = h_flex().gap(px(gap)).items_center();
         for q in quick {
             let stop = self.stop("cc-quick", q as usize, cx);
             left = left.child(
                 self.round_button(("cc-quick", q as usize), q.icon(&state), size, q.lit(&state), look, (Some(&stop), Some(q.tip(&state, words))))
+                    .opacity(if self.changing == Some(q) || (q == Quick::NightLight && self.night.is_none()) { 0.5 } else { 1.0 })
                     .on_click(cx.listener(move |this, _, _, cx| this.press_quick(q, cx))),
             );
         }
-        let (focus, snip_focus, edit_focus) = (self.stop("cc-gear", 0, cx), self.stop("cc-snip", 0, cx), self.stop("cc-edit", 0, cx));
+        let (focus, edit_focus) = (self.stop("cc-gear", 0, cx), self.stop("cc-edit", 0, cx));
         let right = h_flex()
             .gap(px(gap))
             .items_center()
@@ -2333,7 +2340,6 @@ impl CcView {
                 self.round_button("cc-edit", L::SlidersHorizontal, size, false, look, (Some(&edit_focus), Some(t!("Paneli düzenle"))))
                     .on_click(cx.listener(|this, _, _, cx| this.open_edit(cx))),
             )
-            .child(self.round_button("cc-snip", L::Scissors, size, false, look, (Some(&snip_focus), Some(t!("Ekran alıntısı")))).on_click(cx.listener(|this, _, _, cx| this.start_snip(cx))))
             .child(self.round_button("cc-gear", L::Settings, size, false, look, (Some(&focus), Some(t!("Ayarlar")))).on_click(cx.listener(|this, _, _, cx| this.open_settings("ms-settings:", cx))));
         h_flex().h(px(cc_model::BOTTOM_H)).flex_shrink_0().items_center().justify_between().child(left).child(right).into_any_element()
     }
