@@ -45,8 +45,8 @@ Install Git, [Rustup](https://rustup.rs/) and Visual Studio Build Tools with **D
 ```powershell
 git clone -b optimiza https://github.com/JacobOptimiza/rustyfiles-optimiza.git
 cd rustyfiles-optimiza
-rustup toolchain install 1.98.0 --profile minimal
-cargo +1.98.0 build --locked --release -p rf-app --bin rustyfiles
+rustup toolchain install 1.100.1 --profile minimal
+cargo +1.100.1 build --locked --release -p rf-app --bin rustyfiles
 $env:RUSTYFILES_CONFIG_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 $env:RUSTYFILES_MULTI_INSTANCE = '1'
 .\target\release\rustyfiles.exe
@@ -57,9 +57,9 @@ These settings isolate the app profile for a trial run. Display and power action
 ### Check the changes
 
 ```powershell
-cargo +1.98.0 test --locked -p rf-app --bin rustyfiles persistent_island
-cargo +1.98.0 test --locked -p rf-app --bin rustyfiles the_quick_buttons
-cargo +1.98.0 test --locked -p rf-win sdr_slider
+cargo +1.100.1 test --locked -p rf-app --bin rustyfiles persistent_island
+cargo +1.100.1 test --locked -p rf-app --bin rustyfiles the_quick_buttons
+cargo +1.100.1 test --locked -p rf-win sdr_slider
 ```
 
 For a manual check, maximize and restore a window, then move the pointer over the island. Toggle Night Light twice and compare the indicator with Windows. On an HDR display, move the SDR brightness slider in Windows and check that the panel follows it.
