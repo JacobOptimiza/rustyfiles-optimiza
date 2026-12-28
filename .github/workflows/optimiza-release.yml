@@ -1,0 +1,59 @@
+name: Optimiza release
+on:
+  push:
+    tags: ["opt-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'JacobOptimiza/rustyfiles-optimiza'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag format, branch and version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^opt-(\d+\.\d+\.\d+)-(\d+)$') { throw "tag $tag is not opt-X.Y.Z-N" }
+          $v = $Matches[1]; $n = $Matches[2]
+          $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($v -ne $crate) { throw "tag $tag but Cargo.toml says $crate" }
+          git rev-parse --verify origin/optimiza
+          git merge-base --is-ancestor HEAD origin/optimiza
+          if ($LASTEXITCODE) { throw "tagged commit is not on optimiza" }
+          "OPT_V=$v" >> $env:GITHUB_ENV
+          "OPT_N=$n" >> $env:GITHUB_ENV
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Build Windows x64
+        shell: pwsh
+        run: cargo build --locked --release -p rf-app --bin rustyfiles
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pack | Out-Null
+          Copy-Item target/release/rustyfiles.exe, LICENSE, README.md pack
+          Copy-Item optional pack -Recurse
+          $zip = "rustyfiles-optimiza-$env:OPT_V-$env:OPT_N-x64.zip"
+          Compress-Archive -Path pack/* -DestinationPath $zip
+          [IO.File]::WriteAllText("$PWD/$zip.sha256", (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  $zip`n")
+          "OPT_ZIP=$zip" >> $env:GITHUB_ENV
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.OPT_ZIP }}
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME $env:OPT_ZIP "$env:OPT_ZIP.sha256" --title "rustyfiles optimiza $env:OPT_V-$env:OPT_N" --notes "Windows x64 update for an existing RustyFiles installation of the same version. Keep its companion files. Unsigned. Verify with: gh attestation verify $env:OPT_ZIP -R ${{ github.repository }} --signer-workflow ${{ github.repository }}/.github/workflows/optimiza-release.yml --source-ref refs/tags/${{ github.ref_name }}"
