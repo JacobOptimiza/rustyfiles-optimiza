@@ -4,6 +4,8 @@
 
 [Upstream v1.3.1](https://github.com/gelenmedya/rustyfiles/tree/v1.3.1) · [Changes](https://github.com/JacobOptimiza/rustyfiles-optimiza/compare/cf1e6f4d2c095ae1126db73103535cc452da8bcd...optimiza) · [MIT](LICENSE) · [Companion terminal](https://github.com/JacobOptimiza/inalterm-optimiza)
 
+[Optional Mica and laptop layout](optional/)
+
 ![The compact center island with six application icons and running indicators](docs/optimiza/island.png)
 
 I wanted the center island to stay small when I restored a window, and I wanted to switch on Night Light without leaving my work. This fork brings those changes together with HDR brightness controls and consistent terminal launching.
@@ -12,6 +14,7 @@ I wanted the center island to stay small when I restored a window, and I wanted 
 
 | Interaction | Optimiza behavior | Why |
 | --- | --- | --- |
+| Click the tray arrow | One click opens tray apps. Double-click within 200 ms for the network icon’s quick controls. | Reach either panel from the same spot. |
 | Restore the last maximized window | The center island can stay short and narrow. | The dock occupies less of the desktop and keeps its shape as windows move. |
 | Click the sunset icon | Night Light toggles directly. The icon reflects the state Windows reports. | Reading at night takes one click without opening Settings. |
 | Adjust brightness on a compatible external HDR display | The slider adjusts SDR white level while HDR is active. | Tune the brightness of ordinary windows without turning off HDR. |
