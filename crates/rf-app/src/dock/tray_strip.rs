@@ -139,6 +139,7 @@ pub struct TrayState {
     drag: Option<Drag>,
     kb: Option<Keyboard>,
     poll: Option<Task<()>>,
+    chevron_pending: Option<Task<()>>,
     kb_watch: Option<Task<()>>,
     _sub: Option<tray_source::Subscription>,
 }
@@ -308,6 +309,7 @@ pub fn start(right: Entity<RightIsland>, cx: &mut App) {
         drag: None,
         kb: None,
         poll: None,
+        chevron_pending: None,
         kb_watch: None,
         _sub: sub,
     });
@@ -919,6 +921,15 @@ fn tip_anchor(src: Source, cx: &App) -> Option<super::tray_tip::Anchor> {
     (!text.is_empty()).then_some(super::tray_tip::Anchor { key, text, rect, clear_top })
 }
 
+/// Only two left presses on the overflow arrow share a timer. Preserve native counts for apps.
+fn tray_press_count(src: Source, button: PointerButton, count: usize, pending: bool) -> usize {
+    if src == Source::Chevron && button == PointerButton::Left {
+        1 + usize::from(pending)
+    } else {
+        count
+    }
+}
+
 /// A button went down on a source.
 pub fn press(src: Source, button: PointerButton, count: usize, cx: &mut App) {
     let Some(at) = geo::cursor() else { return };
@@ -935,6 +946,8 @@ pub fn press(src: Source, button: PointerButton, count: usize, cx: &mut App) {
         },
     };
     super::tray_tip::press(cx);
+    let pending = cx.global_mut::<TrayState>().chevron_pending.take().is_some();
+    let count = tray_press_count(src, button, count, pending);
     cx.global_mut::<TrayState>().press = Some(PressState { press: Press { button, count, at, dragging: false }, source: src, key, id });
     let task = cx.spawn(async move |cx| {
         loop {
@@ -963,7 +976,19 @@ fn poll_once(cx: &mut App) -> bool {
         let inside = source_rect(Source::Chevron, cx).is_some_and(|r| r.contains(cursor.0, cursor.1));
         end_press(cx);
         if inside && ps.press.button == PointerButton::Left {
-            super::panel::toggle_overflow(cx);
+            if ps.press.count == 2 {
+                super::right::open_controls(cx);
+            } else {
+                let task = cx.spawn(async move |cx| {
+                    cx.background_executor().timer(Duration::from_millis(200)).await;
+                    cx.update(|cx| {
+                        if cx.try_global::<TrayState>().is_none() { return; }
+                        cx.global_mut::<TrayState>().chevron_pending = None;
+                        if source_rect(Source::Chevron, cx).is_some() { super::panel::toggle_overflow(cx); }
+                    });
+                });
+                cx.global_mut::<TrayState>().chevron_pending = Some(task);
+            }
         }
         return false;
     };
@@ -1293,6 +1318,15 @@ mod tests {
         assert!(to_image(&empty).is_none());
     }
 
+    #[test]
+    fn chevron_clicks_keep_program_and_context_clicks_intact() {
+        use super::{PointerButton, Source, tray_press_count};
+        assert_eq!(tray_press_count(Source::Chevron, PointerButton::Left, 2, false), 1);
+        assert_eq!(tray_press_count(Source::Chevron, PointerButton::Left, 1, true), 2);
+        assert_eq!(tray_press_count(Source::Chevron, PointerButton::Right, 1, true), 1);
+        assert_eq!(tray_press_count(Source::Strip(0), PointerButton::Left, 2, false), 2);
+    }
+
     fn state(limit: f32) -> TrayState {
         TrayState {
             right: WeakEntity::new_invalid(),
@@ -1313,6 +1347,7 @@ mod tests {
             drag: None,
             kb: None,
             poll: None,
+            chevron_pending: None,
             kb_watch: None,
             _sub: None,
         }

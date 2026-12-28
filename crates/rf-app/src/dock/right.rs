@@ -1057,7 +1057,7 @@ fn volume_after_notches(volume: f32, notches: i32) -> f32 {
 }
 
 /// What a click on the network or the volume symbol does (the symbols are the primary monitor's).
-fn open_controls(cx: &mut App) {
+pub(super) fn open_controls(cx: &mut App) {
     if own_control_centre(cx) {
         super::panel::toggle_control_centre_on(MonId::HOME, cx);
     } else {
