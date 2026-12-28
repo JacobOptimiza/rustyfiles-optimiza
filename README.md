@@ -2,7 +2,7 @@
 
 **A compact dock and direct display controls for Windows.**
 
-[Upstream v1.3.1](https://github.com/gelenmedya/rustyfiles/tree/v1.3.1) · [Changes](https://github.com/JacobOptimiza/rustyfiles-optimiza/compare/cf1e6f4d2c095ae1126db73103535cc452da8bcd...optimiza) · [MIT](LICENSE) · [Companion terminal](https://github.com/JacobOptimiza/inalterm-optimiza)
+[Upstream v1.3.5](https://github.com/gelenmedya/rustyfiles/tree/v1.3.5) · [Changes](https://github.com/JacobOptimiza/rustyfiles-optimiza/compare/f64254b4266e63ea3f983492613996b239dc37a7...optimiza) · [MIT](LICENSE) · [Companion terminal](https://github.com/JacobOptimiza/inalterm-optimiza)
 
 [Optional Mica and laptop layout](optional/)
 
@@ -102,4 +102,4 @@ For a manual check, maximize and restore a window, then move the pointer over th
 
 Independent Windows fork by [JacobOptimiza](https://github.com/JacobOptimiza) of [rustyfiles](https://github.com/gelenmedya/rustyfiles) by Özer Güzel (gelenmedya). Upstream provides the file manager, dock, compact layout and add-on architecture. This branch builds on those features. Official updates may replace a custom build.
 
-Source distribution under the [original MIT license](LICENSE). See the [upstream documentation and acknowledgments](https://github.com/gelenmedya/rustyfiles/blob/v1.3.1/README.md) and [Night Light library license](docs/optimiza/nightlight-LICENSE.txt).
+Source distribution under the [original MIT license](LICENSE). See the [upstream documentation and acknowledgments](https://github.com/gelenmedya/rustyfiles/blob/v1.3.5/README.md) and [Night Light library license](docs/optimiza/nightlight-LICENSE.txt).

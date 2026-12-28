@@ -80,6 +80,14 @@ pub fn rank(srcs: &[IconSource]) -> Vec<usize> {
 /// rendered the logo and another did not.
 const COMPARE_PX: u32 = 32;
 
+fn visible(raw: &Bgra) -> bool {
+    raw.data.chunks_exact(4).any(|pixel| pixel[3] != 0)
+}
+
+fn is_office_host(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("soffice.bin"))
+}
+
 /// Loads the icon of the first source of `srcs` (in [`rank`] order, but with a window's own icon first when it is not the program's
 /// picture) that gives a picture, for the biggest of `sizes` (ascending), and returns one picture per size.
 pub fn load_levels(srcs: &[IconSource], sizes: &[u32]) -> anyhow::Result<Loaded> {
@@ -93,6 +101,9 @@ fn load_levels_with(srcs: &[IconSource], sizes: &[u32], get: impl Fn(&IconSource
     let mut first_error = None;
     for i in order(srcs) {
         match get(&srcs[i], need) {
+            Ok((raw, _)) if !visible(&raw) => {
+                first_error.get_or_insert_with(|| anyhow::anyhow!("transparent dock icon"));
+            }
             Ok((raw, used)) => {
                 let native_px = raw.width.max(raw.height);
                 return Ok(Loaded { levels: super::resample::levels(&raw, sizes), used, native_px, source: i });
@@ -111,6 +122,10 @@ fn load_levels_with(srcs: &[IconSource], sizes: &[u32], get: impl Fn(&IconSource
 /// dock loads in.
 pub fn order(srcs: &[IconSource]) -> Vec<usize> {
     let mut order = rank(srcs);
+    if srcs.iter().any(|s| matches!(s, IconSource::File(p) | IconSource::Resource { file: p, .. } if is_office_host(p))) {
+        order.sort_by_key(|&i| !matches!(srcs[i], IconSource::Window(_)));
+        return order;
+    }
     if let Some(own) = own_window_icon(srcs) {
         if let Some(at) = order.iter().position(|&i| i == own) {
             order.remove(at);
@@ -204,6 +219,13 @@ fn shell_ask(need: u32) -> u32 {
 
 /// The best picture one source has for an icon that needs `need` px, as it is stored (not resampled).
 pub fn fetch(src: &IconSource, need: u32) -> anyhow::Result<(Bgra, Used)> {
+    // The shared LibreOffice process is not the module launcher. Asking the shell
+    // for a .bin usually succeeds with a generic document instead of a logo.
+    if let IconSource::File(path) | IconSource::Resource { file: path, .. } = src
+        && is_office_host(path) {
+        anyhow::ensure!(!crate::folder_custom::icon_on_another_computer(path, None), "remote icon");
+        return fetch(&IconSource::File(path.with_file_name("soffice.exe")), need);
+    }
     let shell = |used: Used| super::icons::raw_icon(src, shell_ask(need)).map(|b| (b, used));
     match src {
         IconSource::Packaged(id) => match package_logo(id, need) {
@@ -249,6 +271,27 @@ fn from_file(p: &Path, index: i32, need: u32) -> Option<(Bgra, Used)> {
         "exe" | "dll" | "scr" | "cpl" | "ocx" | "mui" => program_frame(p, index, need).map(|b| (b, Used::ProgramFrame)),
         _ => None,
     }
+}
+
+/// Extracts an icon directly from a local `.ico`, `.exe`, `.dll`, or picture file without going through
+/// `IShellItemImageFactory` (which frames `.url` shortcut icons in a 1 px gray box above 48 px, issue 6472).
+///
+/// Above 48 px (`SHELL_OK_PX`), `.ico` (at index 0) and PE resources are decoded straight from the file's largest/best
+/// frame with straight BGRA alpha; up to 48 px, `PrivateExtractIconsW` is tried first so pixel-hinted small frames are
+/// preserved, falling back to direct decoding if needed. Returns `None` if the file yields no visible pixels.
+pub(crate) fn extract_icon_file(file: &Path, index: i32, need: u32) -> Option<Bgra> {
+    let direct = || match ext_of(file).as_str() {
+        "ico" if index == 0 => ico_file(file),
+        "exe" | "dll" | "scr" | "cpl" | "ocx" | "mui" => program_frame(file, index, need),
+        _ if index == 0 && is_picture_file(file) => ico_file(file),
+        _ => None,
+    };
+    let bgra = if need > SHELL_OK_PX {
+        direct().or_else(|| super::icons::extract_resource(file, index, need))
+    } else {
+        super::icons::extract_resource(file, index, need).or_else(direct)
+    }?;
+    (bgra.width > 0 && bgra.height > 0 && visible(&bgra)).then_some(bgra)
 }
 
 fn ico_file(p: &Path) -> Option<Bgra> {
@@ -802,6 +845,17 @@ mod tests {
         let got = load_levels(&[src], &[44]).unwrap();
         assert_eq!(got.used, Used::Shell);
         assert_eq!((got.levels[0].width, got.levels[0].height), (44, 44));
+    }
+
+    #[test]
+    fn office_uses_the_module_window_unless_its_picture_is_blank() {
+        let chain = [IconSource::File("SOFFICE.BIN".into()), IconSource::Window(42)];
+        assert_eq!(order(&chain), vec![1, 0]);
+        let loaded = load_levels_with(&chain, &[32], |src, _| match src {
+            IconSource::Window(_) => Ok((Bgra { width: 1, height: 1, data: vec![0; 4] }, Used::WindowIcon)),
+            _ => Ok((bitmap(32), Used::ProgramFrame)),
+        }).unwrap();
+        assert_eq!(loaded.source, 0);
     }
 
     /// A bitmap of `side` px, to stand for what a source gives.

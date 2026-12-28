@@ -299,6 +299,10 @@ struct Grabber {
 
 impl Grabber {
     fn new(w: i32, h: i32) -> Option<Self> {
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let len = crate::thumbs::bgra_bytes(w as u32, h as u32)?;
         unsafe {
             let screen = GetDC(None);
             let dc = CreateCompatibleDC(Some(screen));
@@ -318,7 +322,7 @@ impl Grabber {
             let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
             let bmp = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
             SelectObject(dc, bmp.into());
-            Some(Self { dc, bmp, bits: bits as *mut u8, len: (w * h * 4) as usize })
+            Some(Self { dc, bmp, bits: bits as *mut u8, len })
         }
     }
 
@@ -724,6 +728,17 @@ pub fn shell_copy_quiet(sources: &[PathBuf], dest_dir: &Path) -> anyhow::Result<
     crate::fileops::shell_copy(sources, dest_dir, FOF_NO_UI.0 as u32 | FOF_NOCONFIRMMKDIR.0 as u32)
 }
 
+/// Deletes with the Windows shell's engine, to the Recycle Bin or for good, without UI: the comparison for our Recycle Bin and
+/// permanent delete. Returns (item, its place in the bin) for what went to the bin.
+pub fn shell_delete_quiet(paths: &[PathBuf], recycle: bool) -> anyhow::Result<Vec<(PathBuf, PathBuf)>> {
+    crate::fileops::shell_delete_quiet(paths, recycle)
+}
+
+/// Moves with the Windows shell's engine, without UI: the comparison for our move.
+pub fn shell_move_quiet(sources: &[PathBuf], dest_dir: &Path) -> anyhow::Result<()> {
+    crate::fileops::shell_move_quiet(sources, dest_dir)
+}
+
 #[cfg(test)]
 mod tests {
     /// Issue 1326: with "Catch Explorer windows" on, a test folder opened in rustyfiles itself, its window was titled "rf-bench ..."
@@ -808,22 +823,19 @@ pub struct Picture {
 /// `fonts`: font files the card names besides the system's (the brand fonts); read once, by the first call.
 pub fn render_card(svg: &str, scale: f32, fonts: &'static [&'static [u8]]) -> anyhow::Result<Picture> {
     use resvg::{tiny_skia, usvg};
-    static FONTS: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
-    let opt = usvg::Options {
-        fontdb: FONTS
-            .get_or_init(|| {
-                let mut db = usvg::fontdb::Database::new();
-                db.load_system_fonts();
-                for f in fonts {
-                    db.load_font_data(f.to_vec());
-                }
-                std::sync::Arc::new(db)
-            })
-            .clone(),
-        font_family: "Segoe UI".into(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &opt)?;
+    static FONTS: std::sync::OnceLock<usvg::FontdbResolver> = std::sync::OnceLock::new();
+    let font = FONTS.get_or_init(|| {
+        usvg::FontdbResolver::new(move || {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            for f in fonts {
+                db.load_font_data(f.to_vec());
+            }
+            db
+        })
+    });
+    let opt = usvg::Options { font_family: "Segoe UI".into(), ..Default::default() };
+    let tree = usvg::Tree::from_data(svg.as_bytes(), &opt, &usvg::Resolvers { font, ..Default::default() })?;
     let size = tree.size();
     let (w, h) = ((size.width() * scale).ceil() as u32, (size.height() * scale).ceil() as u32);
     let mut pix = tiny_skia::Pixmap::new(w.max(1), h.max(1)).ok_or_else(|| anyhow::anyhow!("card size"))?;
