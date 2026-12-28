@@ -3906,12 +3906,20 @@ pub const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
 pub const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
 
 impl Settings {
-    /// What a hovered Dock icon does: `dock_magnify`, but in Performance mode a plate where it would grow. That mode turns the Dock's
-    /// animations off, so the icons would jump between sizes, and its Settings text promises a Dock that does not move.
+    /// Optimiza keeps the chosen hover effect independent of the dock's performance mode.
     pub fn dock_hover(&self) -> DockMagnify {
-        match self.dock_magnify {
-            DockMagnify::Subtle | DockMagnify::Full if self.dock_performance => DockMagnify::Highlight,
-            chosen => chosen,
+        self.dock_magnify
+    }
+
+    /// Only the magnification transition can opt back into motion in performance mode.
+    pub fn dock_hover_motion(&self) -> bool {
+        if !self.dock_performance {
+            return animations();
+        }
+        matches!(self.dock_magnify, DockMagnify::Subtle | DockMagnify::Full) && match self.animations {
+            AnimPref::System => rf_win::sysparams::client_area_animation(),
+            AnimPref::On => true,
+            AnimPref::Off => false,
         }
     }
 

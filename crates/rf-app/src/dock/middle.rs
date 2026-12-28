@@ -176,7 +176,8 @@ fn middle_click_job(s: Option<&Settings>, running: bool) -> MiddleClick {
 
 /// How long the bell takes to come in and go out: the animation setting at the chosen speed (a system call).
 fn bell_duration(cx: &App) -> u32 {
-    plan::hover_duration(crate::settings::animations(), plan::animation_speed(cx.try_global::<crate::settings::Settings>()))
+    let settings = cx.try_global::<Settings>();
+    plan::hover_duration(settings.map_or_else(crate::settings::animations, Settings::dock_hover_motion), plan::animation_speed(settings))
 }
 
 pub struct MiddleIsland {

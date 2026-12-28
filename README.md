@@ -22,6 +22,10 @@ I wanted the center island to stay small when I restored a window, and I wanted 
 | Change power mode | The control cycles through the available Windows power overlays in the background. | Keep the panel responsive without installing custom power plans. |
 | Open a terminal from the desktop or workspace | The same launcher used by the context menu checks for the selected Inalterm add-on. | Open the chosen shell in the working folder consistently. |
 
+## Hover zoom in performance mode
+
+Optimiza keeps the selected icon effect in performance mode, including on the compact island. Choose Subtle (1.25×), Full (1.55×), Highlight or Off. Only the zoom transition follows the app or Windows motion preference. The dock retains its solid background and other performance settings.
+
 ## Set up the compact island
 
 In **Settings → Dock**, enable the dock and turn on all three options in the middle section.
