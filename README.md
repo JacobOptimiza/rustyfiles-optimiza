@@ -41,7 +41,25 @@ Together these options keep the middle island compact even on an empty desktop. 
 
 The goal is fewer interruptions and less screen space spent on controls. There are no benchmark claims.
 
-## Try it on Windows
+## Quick update for Windows x64
+
+Use [local/Actualizar.ps1](local/Actualizar.ps1) with an existing standard per-user RustyFiles installation, PowerShell 7.5+ and an authenticated, recent GitHub CLI. Run these commands from the Optimiza checkout. You can also download the script alone and run it from its folder.
+
+```powershell
+gh auth status
+pwsh.exe -NoProfile -File .\local\Actualizar.ps1
+```
+
+The updater looks for the newest published [Optimiza package](https://github.com/JacobOptimiza/rustyfiles-optimiza/releases) matching the installed version. It checks SHA-256, GitHub build provenance for the exact tag and workflow, x64 format and file version. It never falls back to compiling. It replaces only rustyfiles.exe and keeps the previous executable for rollback. Reopen RustyFiles and the dock after updating. If Windows reports a locked file, close the app and dock before retrying.
+
+- Add `-SoloPrueba` to verify the download without installing.
+- Add `-Restaurar` to restore the previous executable if the installed file still matches the update.
+- Keep a private build by creating an empty file at `%LOCALAPPDATA%\rustyfiles\optimiza\private.lock`. This blocks replacement and rollback.
+- Optional preferences stay separate. Update the official base installation first when moving between upstream versions. These builds have GitHub provenance and no Authenticode signature.
+
+Maintainers publish by pushing a fresh `opt-X.Y.Z-N` tag on a reviewed Optimiza commit matching the Cargo version. Increment N for each revision. Never tag a private build.
+
+## Build from source (optional)
 
 Install Git, [Rustup](https://rustup.rs/) and Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK. Run in PowerShell.
 
