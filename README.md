@@ -43,6 +43,19 @@ The goal is fewer interruptions and less screen space spent on controls. There a
 
 ## Quick update for Windows x64
 
+### Nushell
+
+Use Nushell 0.118 or later with GitHub CLI authenticated and a standard per-user RustyFiles installation. Run from the checkout or download both .nu files in [local](local/) into the same folder. Windows supplies tar.exe. This path runs without PowerShell.
+
+```nu
+nu local/Actualizar.nu --test
+nu local/Actualizar.nu
+```
+
+For interactive use add `use "C:/path/to/rustyfiles-optimiza/local/nushell.nu" *` to config.nu with your actual path. Run `rustyfiles update`, `rustyfiles update --test` or `rustyfiles update --restore`. Both shells share the same backup, private lock and installation record.
+
+### PowerShell
+
 Use [local/Actualizar.ps1](local/Actualizar.ps1) with an existing standard per-user RustyFiles installation, PowerShell 7.5+ and an authenticated, recent GitHub CLI. Run these commands from the Optimiza checkout. You can also download the script alone and run it from its folder.
 
 ```powershell
