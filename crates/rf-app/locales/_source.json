@@ -23251,10 +23251,10 @@
   "en": "A file's name takes the colour the theme folder gives its extension in theme.toml ([[file_colors]], see docs/themes.md on GitHub). Folders keep the usual colour."
  },
  {
-  "id": "f651d941",
-  "key": "Dock cam yerine düz zeminle çizilir; simgeler büyümez ve üzerlerine gelindiğinde köşeli bir vurgu gösterilir. Animasyonlar ve ekran kartının yükü azalır.",
-  "tr": "Dock cam yerine düz zeminle çizilir; simgeler büyümez ve üzerlerine gelindiğinde köşeli bir vurgu gösterilir. Animasyonlar ve ekran kartının yükü azalır.",
-  "en": "The Dock uses a solid fill instead of glass, does not magnify icons, and shows a plain, square-cornered hover highlight. It reduces animations and GPU work."
+  "id": "84c1e805",
+  "key": "Dock düz zemin kullanır ve animasyonları azaltır. Simge büyütme ayarı korunur.",
+  "tr": "Dock düz zemin kullanır ve animasyonları azaltır. Simge büyütme ayarı korunur.",
+  "en": "The Dock uses a solid background and reduces animations. Icons keep the selected hover effect."
  },
  {
   "id": "7d62dfb8",

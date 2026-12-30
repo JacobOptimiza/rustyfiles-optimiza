@@ -5,14 +5,29 @@ name: Fuzz
 # build aborts on a panic, so any crash in these is a crash of the whole program. The fuzz targets live in fuzz/ (cargo-fuzz). They
 # run on Linux: libFuzzer's sanitizer build does not link on Windows MSVC (a dependency of rf-archive is also a cdylib).
 # Kani (the model checker, below) runs on the same schedule.
-# Not on every push or pull request: ten minutes a target is too long for that. By hand: Actions > Fuzz > Run workflow.
+# Pull requests that touch the parsers or the targets get a 60 second smoke of every target instead: a target that no longer
+# compiles (an API changed under it) or crashes at once is caught there, not by the nightly mail. By hand: Actions > Fuzz > Run
+# workflow, with the seconds per target.
 on:
   schedule:
     - cron: "0 3 * * *"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
   workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per fuzz target"
+        default: "600"
 
 permissions:
   contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fuzz:
@@ -33,7 +48,23 @@ jobs:
         run: cargo install cargo-fuzz --locked
       - name: Fuzz ${{ matrix.target }}
         # 2 GB is the memory a single input may take before it counts as a crash (a small file that asks for gigabytes is a bug)
-        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=600 -rss_limit_mb=2048 -timeout=30
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SECONDS_INPUT: ${{ inputs.seconds }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            seconds=60
+          else
+            seconds="${SECONDS_INPUT:-600}"
+            case "$seconds" in
+              ''|*[!0-9]*) echo "seconds must be a positive integer" >&2; exit 1 ;;
+            esac
+            if [ "$seconds" -le 0 ]; then
+              echo "seconds must be a positive integer" >&2
+              exit 1
+            fi
+          fi
+          cargo fuzz run ${{ matrix.target }} -- -max_total_time="$seconds" -rss_limit_mb=2048 -timeout=30
         working-directory: fuzz
       - name: Keep the crashing input
         if: failure()
@@ -45,12 +76,21 @@ jobs:
 
   kani:
     # Model checking: the harnesses in crates/rf-core/src/proofs.rs check small pure functions (index and size arithmetic) for every
-    # input in a range, which no number of fuzzing runs can promise. A few seconds each. Kani has no Windows build, so it is only here.
+    # input in a range, which no number of fuzzing runs can promise. Kani has no Windows build, so it is only here.
+    # One job per harness, in parallel and fail-fast off: the whole suite in one job ran past the 30 minute limit on
+    # 2026-12-29 without saying which harness ate the time. Split, each harness is timed on its own, a slow one does not
+    # hide the others, and a timeout is inconclusive, never green: the job fails and the harness is named. The two
+    # arithmetic harnesses also run on pull requests (the quick level); the nightly and by-hand runs check all four
+    # (the intensive level). Optimise a harness only from its own measured time here, not by trimming what it proves.
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: ${{ fromJSON(github.event_name == 'pull_request' && '["scaled_does_not_overflow","duration_from_ticks_never_overflows"]' || '["sample_row_stays_inside_the_block_rows","scaled_does_not_overflow","duration_from_ticks_never_overflows","filetime_conversion_never_panics"]') }}
     steps:
       - uses: actions/checkout@v4
-      - name: Kani
+      - name: Kani ${{ matrix.harness }}
         uses: model-checking/kani-github-action@v1
         with:
-          args: -p rf-core
+          args: -p rf-core --harness ${{ matrix.harness }}

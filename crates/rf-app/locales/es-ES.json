@@ -3828,7 +3828,7 @@
  "0051f4b4": "Modo de rendimiento del Dock",
  "d2a70a41": "Colorear los nombres de archivo por tipo",
  "57dd3955": "El nombre de un archivo toma el color que la carpeta del tema asigna a su extensión en theme.toml ([[file_colors]], véase docs/themes.md en GitHub). Las carpetas mantienen el color habitual.",
- "f651d941": "El Dock usa un relleno sólido en lugar de cristal, no amplía los iconos y muestra un resaltado sencillo de esquinas rectas al pasar el puntero. Reduce las animaciones y el trabajo de la GPU.",
+ "84c1e805": "El Dock usa un fondo sólido y reduce las animaciones. Los iconos conservan el efecto elegido al pasar el puntero.",
  "7d62dfb8": "Mover las ventanas del Explorador a rustyfiles",
  "0a62d5af": "Cuando cualquier programa abre una carpeta en el Explorador, la ventana se cierra y la carpeta se abre aquí. Este PC y el Panel de control se quedan en el Explorador.",
  "6e020ddb": "rustyfiles en la barra de tareas",

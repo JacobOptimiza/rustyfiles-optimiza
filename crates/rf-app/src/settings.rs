@@ -1745,12 +1745,19 @@ dock_own_notifications = 3
     }
 
     #[test]
-    fn performance_mode_shows_a_plate_instead_of_magnifying() {
-        use super::DockMagnify::{self, Full, Highlight, Off, Subtle};
-        let hover = |dock_magnify: DockMagnify, dock_performance| Settings { dock_magnify, dock_performance, ..Default::default() }.dock_hover();
-        for (chosen, in_performance) in [(Off, Off), (Highlight, Highlight), (Subtle, Highlight), (Full, Highlight)] {
-            assert_eq!(hover(chosen, false), chosen);
-            assert_eq!(hover(chosen, true), in_performance);
+    fn performance_mode_preserves_hover_and_respects_reduced_motion() {
+        use super::{AnimPref, DockMagnify::{Full, Highlight, Off, Subtle}};
+        let mut s = Settings::default();
+        for chosen in [Off, Highlight, Subtle, Full] {
+            s.dock_magnify = chosen;
+            for performance in [false, true] {
+                s.dock_performance = performance;
+                assert_eq!(s.dock_hover(), chosen);
+            }
+            s.animations = AnimPref::Off;
+            assert!(!s.dock_hover_motion());
+            s.animations = AnimPref::On;
+            assert_eq!(s.dock_hover_motion(), matches!(chosen, Subtle | Full));
         }
     }
 

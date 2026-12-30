@@ -23,6 +23,7 @@ dock_left_centre_space = 48
 dock_maximized_backdrop = "off"
 dock_opacity = 100
 dock_performance = true
+dock_magnify = "full"
 dock_reserve = true
 dock_search = "hidden"
 dock_show_desktop = true
